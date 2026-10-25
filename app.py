@@ -4,6 +4,8 @@ from datetime import date
 
 import gradio as gr
 import pandas as pd
+import plotly.express as px
+
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "unified_customer_dataset.csv")
@@ -34,6 +36,85 @@ def load_data():
         )
     return df
 
+
+def build_charts():
+    df = load_data()
+
+    # 1. Churned vs retained customers
+    churn_counts = (
+        df["Churn"].astype(str).str.strip().str.title()
+        .value_counts()
+        .rename_axis("Customer Status")
+        .reset_index(name="Customers")
+    )
+    churn_chart = px.pie(
+        churn_counts,
+        names="Customer Status",
+        values="Customers",
+        title="Churned vs Retained Customers",
+        hole=0.4,
+    )
+
+    # 2. High, Medium and Low risk distribution
+    risk_counts = (
+        df["RiskLevel"].value_counts()
+        .reindex(["High", "Medium", "Low"], fill_value=0)
+        .rename_axis("Risk Level")
+        .reset_index(name="Customers")
+    )
+    risk_chart = px.bar(
+        risk_counts,
+        x="Risk Level",
+        y="Customers",
+        title="Customer Risk Distribution",
+        text="Customers",
+    )
+
+    # 3. Churn by contract type
+    contract_data = df.copy()
+    contract_data["Churn Status"] = (
+        contract_data["Churn"].astype(str).str.strip().str.title()
+    )
+    contract_summary = (
+        contract_data.groupby(
+            ["Contract", "Churn Status"]
+        ).size().reset_index(name="Customers")
+    )
+    contract_chart = px.bar(
+        contract_summary,
+        x="Contract",
+        y="Customers",
+        color="Churn Status",
+        barmode="group",
+        title="Churn by Contract Type",
+    )
+
+    # 4. Churn by customer tenure group
+    tenure_data = df.copy()
+    tenure_data["Tenure Group"] = pd.cut(
+        tenure_data["tenure"],
+        bins=[-1, 12, 24, 48, float("inf")],
+        labels=["0–12 months", "13–24 months",
+                "25–48 months", "49+ months"],
+    )
+    tenure_data["Churn Status"] = (
+        tenure_data["Churn"].astype(str).str.strip().str.title()
+    )
+    tenure_summary = (
+        tenure_data.groupby(
+            ["Tenure Group", "Churn Status"], observed=False
+        ).size().reset_index(name="Customers")
+    )
+    tenure_chart = px.bar(
+        tenure_summary,
+        x="Tenure Group",
+        y="Customers",
+        color="Churn Status",
+        barmode="group",
+        title="Churn by Customer Tenure",
+    )
+
+    return churn_chart, risk_chart, contract_chart, tenure_chart
 
 def analyze_dataset():
     try:
@@ -351,6 +432,15 @@ with gr.Blocks(title="ChurnWatch | Customer Retention Analytics") as demo:
     with gr.Tab("Dashboard"):
         analyze_button = gr.Button("Refresh Dashboard", variant="primary")
         message = gr.Markdown()
+        
+        gr.Markdown("### Customer Analytics Charts")
+
+        with gr.Row():
+            churn_chart_output = gr.Plot(label="Churn Distribution")
+            risk_chart_output = gr.Plot(label="Risk Distribution")
+
+        contract_chart_output = gr.Plot(label="Contract Churn Analysis")
+        tenure_chart_output = gr.Plot(label="Tenure Churn Analysis")
 
         with gr.Row():
             kpi_table = gr.Dataframe(label="Customer KPIs", interactive=False)
@@ -369,6 +459,17 @@ with gr.Blocks(title="ChurnWatch | Customer Retention Analytics") as demo:
             outputs=[
                 message, kpi_table, risk_table, lifecycle_table,
                 scored_download, queue_download
+            ],
+        )
+        
+        analyze_button.click(
+            fn=build_charts,
+            inputs=[],
+            outputs=[
+                churn_chart_output,
+                risk_chart_output,
+                contract_chart_output,
+                tenure_chart_output,
             ],
         )
 
